@@ -10,7 +10,7 @@ frontend/             Vite React app
   src/lib/logic.ts      pure logic: recurrence, smart lists, filters, streaks (unit tested)
   src/context/          auth, live Firestore data store, theme, focus timer, toasts
 firestore.rules       who can read/write what + validation of every document
-firebase.json         emulator + rules config      vercel.json   static hosting config
+firebase.json         emulator + rules config      frontend/vercel.json   Vercel hosting config
 ```
 
 ## 1. Firebase setup (once)
@@ -59,7 +59,7 @@ npm run test:rules      # 8 security-rules tests on the Firestore emulator (need
 
 ## 4. Deploy on Vercel
 
-1. Push this repo to GitHub, then at https://vercel.com/new import it. Leave the root directory alone; `vercel.json` sets the build (`cd frontend && npm run build`, output `frontend/dist`).
+1. Push this repo to GitHub, then at https://vercel.com/new import it and set **Root Directory** to `frontend` (Vite preset; `frontend/vercel.json` adds the SPA rewrite and cache headers).
 2. **Settings → Environment Variables:** add the four `VITE_FIREBASE_*` values from step 1 (and optionally `VITE_APP_NAME`). Deploy.
 3. **Firebase console → Authentication → Settings → Authorized domains → Add** your `your-project.vercel.app` (and any custom domain). Without this, sign-in and password-reset links won't work on the live site.
 4. Every push to `main` redeploys.
