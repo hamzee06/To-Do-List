@@ -1,143 +1,91 @@
 # TaskFlow
 
-A simple, fast, TickTick-inspired personal productivity app: tasks, smart lists, custom lists, calendar, habits, Pomodoro focus timer, reminders and recurring tasks. Original branding; the name is configurable (`VITE_APP_NAME`).
+A simple, fast, TickTick-inspired personal productivity app: tasks, smart lists, custom lists, calendar, habits, a Pomodoro focus timer, reminders and recurring tasks. Original branding; the name is configurable (`VITE_APP_NAME`).
 
-**Stack:** React + TypeScript + Vite + Tailwind CSS (shadcn-style components on Radix) + Lucide · Django + Django REST Framework + JWT · PostgreSQL.
+**Stack:** React + TypeScript + Vite + Tailwind CSS (shadcn-style components on Radix) + Lucide · **Firebase Authentication** · **Cloud Firestore** (security rules enforce privacy) · hosted on **Vercel** as a static site. There is no custom server.
 
 ```
-backend/    Django project (config/) and the single app (core/): models, API, services, tests
-frontend/   Vite React app (src/pages, components, context, lib, test)
-docker-compose.yml   Local PostgreSQL
+frontend/             Vite React app
+  src/lib/db.ts         all Firestore reads/writes
+  src/lib/logic.ts      pure logic: recurrence, smart lists, filters, streaks (unit tested)
+  src/context/          auth, live Firestore data store, theme, focus timer, toasts
+firestore.rules       who can read/write what + validation of every document
+firebase.json         emulator + rules config      vercel.json   static hosting config
 ```
 
-## Quick start (Windows PowerShell)
+## 1. Firebase setup (once)
 
-Prerequisites: Python 3.11+, Node 20+, and PostgreSQL 14+ (either Docker Desktop **or** a native install).
+1. Go to https://console.firebase.google.com → **Add project**.
+2. **Build → Authentication → Get started → Sign-in method → Email/Password → Enable.**
+3. **Build → Firestore Database → Create database** (choose a region; start in *production mode*; the rules below replace the defaults).
+4. **Project settings (gear) → Your apps → Web (`</>`) → Register app.** Copy the config values.
+5. Put them in `frontend/.env.local` (see [frontend/.env.example](frontend/.env.example)):
+   ```
+   VITE_FIREBASE_API_KEY=...
+   VITE_FIREBASE_AUTH_DOMAIN=...
+   VITE_FIREBASE_PROJECT_ID=...
+   VITE_FIREBASE_APP_ID=...
+   ```
+   These identify your project; they are not secrets. Access is controlled by the rules in step 6.
+6. **Publish the security rules** (PowerShell, from the repo root; the Firebase CLI is already a dev dependency):
+   ```powershell
+   cd frontend
+   npx firebase login
+   npx firebase deploy --only firestore:rules --project YOUR_PROJECT_ID --config ../firebase.json
+   ```
+   Or paste the contents of [firestore.rules](firestore.rules) into Firestore → Rules → Publish. **Do not skip this**: without the rules your data isn't protected.
 
-### 1. Database
-Option A – Docker:
-```powershell
-docker compose up -d db
-```
-Option B – native PostgreSQL (e.g. with pgAdmin): run this in the Query Tool, then set `DATABASE_URL` in `backend\.env` (check your server's port; the installer may use 5433 if 5432 was taken):
-```sql
-CREATE USER taskflow WITH PASSWORD 'choose-a-password' CREATEDB;  -- CREATEDB lets the test runner make a temp database
-CREATE DATABASE taskflow OWNER taskflow;
-```
-```
-DATABASE_URL=postgres://taskflow:choose-a-password@localhost:5433/taskflow
-```
+## 2. Run locally (Windows PowerShell)
 
-### 2. Backend
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-Copy-Item .env.example .env        # then edit values
-python manage.py migrate
-python manage.py runserver         # http://localhost:8000
-```
-
-### 3. Frontend (new terminal)
 ```powershell
 cd frontend
 npm install
-npm run dev                        # http://localhost:5173  (proxies /api to :8000)
+npm run dev            # http://localhost:5173 (uses your frontend/.env.local)
 ```
-Open http://localhost:5173, sign up, and start adding tasks.
 
-### 4. Reminder worker (new terminal)
-Email reminders are sent by a separate process so they work with the browser closed:
+**Try it with no Firebase account (local emulators).** Needs Java 21+. Uses a throwaway local database:
 ```powershell
-cd backend; .\.venv\Scripts\Activate.ps1
-python manage.py send_reminders --loop        # or run once per minute via Task Scheduler without --loop
+cd frontend
+npm run emulators          # terminal 1: Auth + Firestore emulators
+npm run dev:emulator       # terminal 2: app wired to the emulators
 ```
+
+## 3. Tests
+```powershell
+cd frontend
+npm test                # 27 unit/component tests: recurrence, smart lists, filters, streaks, dates/timezones, forms
+npm run test:rules      # 8 security-rules tests on the Firestore emulator (needs Java): user A can't read/write user B, bad data is rejected
+```
+
+## 4. Deploy on Vercel
+
+1. Push this repo to GitHub, then at https://vercel.com/new import it. Leave the root directory alone; `vercel.json` sets the build (`cd frontend && npm run build`, output `frontend/dist`).
+2. **Settings → Environment Variables:** add the four `VITE_FIREBASE_*` values from step 1 (and optionally `VITE_APP_NAME`). Deploy.
+3. **Firebase console → Authentication → Settings → Authorized domains → Add** your `your-project.vercel.app` (and any custom domain). Without this, sign-in and password-reset links won't work on the live site.
+4. Every push to `main` redeploys.
+
+Costs: Firebase's free (Spark) plan and Vercel's free plan are enough for personal use.
 
 ## Using it on your phone
-
-**Same Wi-Fi (no hosting needed).** The dev server listens on your network and proxies `/api` to Django, so only one port is exposed.
-1. Start Django and `npm run dev` as above. Find your PC's address: `ipconfig` → Wi-Fi → IPv4 (e.g. `192.168.1.15`).
-2. Allow the port through Windows Firewall (run **PowerShell as Administrator**, once). Your Wi-Fi should be set to a *Private* network (Settings → Network → Wi-Fi → Properties → Private); avoid opening this on Public networks:
-   ```powershell
-   New-NetFirewallRule -DisplayName "TaskFlow dev (5173)" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private
-   ```
-3. On the phone (same Wi-Fi) open `http://<pc-ip>:5173`. Use *Add to Home Screen* for a full-screen shortcut.
-   Guest/"client isolation" Wi-Fi networks block device-to-device traffic and won't work.
-
-**Installable app (PWA).** The app ships a web manifest, icons and a service worker (`frontend/public`). Browsers only allow installing / service workers on **HTTPS or localhost**, so the "Install app" prompt appears once deployed over HTTPS (or via `npm run build && npm run preview` on `localhost`). The service worker caches only the UI shell and static assets, **never** `/api` responses, and the app shows a retry screen (without logging you out) when offline.
-
-## Tests
-```powershell
-cd backend; python -m pytest -q          # 17 tests: auth, permissions, tasks, recurrence, habits, focus, reminders
-cd frontend; npm test                    # 13 tests: date/timezone helpers, forms, task creation & completion
-```
-Backend tests use whatever `DATABASE_URL` is set; for a throwaway run without Postgres: `$env:DATABASE_URL="sqlite:///test.sqlite3"`.
-
-## Environment variables (`backend/.env`)
-See [backend/.env.example](backend/.env.example). Key ones: `SECRET_KEY` (required when `DEBUG=false`), `DATABASE_URL`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL` (used in reset-password emails), `EMAIL_*` (default prints emails to the server console). Frontend: `VITE_API_URL`, `VITE_APP_NAME`.
+- **Same Wi-Fi:** run `npm run dev` (it listens on your network), allow port 5173 in Windows Firewall for *Private* networks (PowerShell as Administrator: `New-NetFirewallRule -DisplayName "TaskFlow dev (5173)" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private`), then open `http://<your-pc-ip>:5173`.
+- **Installable app (PWA):** once deployed on Vercel (HTTPS), open the site on your phone and choose *Install app* / *Add to Home Screen*. The app ships a manifest, icons and a service worker that caches only the UI shell. Firestore's offline cache lets you add and complete tasks without signal; they sync when you're back online.
 
 ## How the main pieces work
-- **Smart lists:** Inbox = incomplete tasks with no list; Today = due today; Upcoming = due after today; All = incomplete. "Today" uses the timezone in Settings. Due dates are stored as plain dates (no UTC shifting).
-- **Recurring tasks:** completing a recurring task creates the next occurrence. A database unique constraint on `(recurrence_source, due_date)` plus a row lock make duplicates impossible, even with double-clicks or concurrent requests.
-- **Reminders:** stored as UTC instants. Open tabs poll `/api/reminders/due/` and show a browser notification (claimed atomically so two tabs don't both fire). The `send_reminders` worker emails users (claimed atomically; safe to run several). **Limitation:** true browser push while the site is fully closed needs Web Push (service worker + VAPID keys), which is not implemented; email is the closed-browser channel. Browsers require you to grant notification permission; Settings explains how if blocked.
-- **Pomodoro:** timestamp-based (`endAt`), persisted in localStorage, lives in an app-level provider, so it stays accurate across page changes and throttled tabs. Completed focus sessions are saved to the database.
-- **Habits:** daily or "N times per week"; streaks are computed server-side (an unfinished today never breaks a daily streak).
+- **Privacy:** every document lives under `users/{your-uid}/…`. [firestore.rules](firestore.rules) only allows that signed-in user to read or write it, and validates field types/sizes, so a tampered client can't read other users' data or store junk.
+- **Live data:** the app subscribes to your collections; changes appear instantly (and across devices/tabs) with no refresh.
+- **Smart lists:** Inbox = incomplete tasks with no list; Today = due today; Upcoming = due after today; All = incomplete. "Today" uses the timezone in Settings. Due dates are stored as plain `YYYY-MM-DD` strings so they never shift.
+- **Recurring tasks:** completing a repeating task creates the next one in a transaction. Its document id is derived from the series and date, so the same occurrence can never be created twice, even with double clicks or two devices.
+- **Reminders:** stored as UTC instants. While the app is open, a browser notification fires when the time passes; the reminder is claimed in a transaction so two open tabs don't both notify. Settings explains the browser permission prompt.
+- **Pomodoro:** timestamp-based, persisted locally, lives above the router so it stays accurate across pages and throttled tabs. Completed focus sessions are saved to Firestore.
+- **Habits:** daily or "N times per week"; streaks are computed from the check-in dates (an unfinished today never breaks a daily streak).
 
-## API overview
-All under `/api/`, JSON, `Authorization: Bearer <access>` except auth endpoints.
+## Data model (Firestore)
+`users/{uid}` (profile: name, timezone, theme, notification prefs) with subcollections `tasks` (embedded `subtasks`, `tags`, reminder and recurrence fields), `lists`, `tags`, `habits` (with `done_dates`), `focus` (sessions).
 
-| Area | Endpoints |
-|---|---|
-| Auth | `POST auth/register/`, `auth/login/`, `auth/refresh/` (rotating), `auth/logout/`, `auth/forgot-password/`, `auth/reset-password/`, `auth/change-password/` |
-| Profile | `GET/PATCH me/` (name, timezone, theme, notification prefs) |
-| Tasks | `/tasks/` CRUD; filters `view=inbox\|today\|upcoming\|all\|completed\|overdue`, `list`, `tag`, `priority`, `status`, `q`, `due_from`, `due_to`; `GET tasks/counts/` |
-| Subtasks / Lists / Tags | `/subtasks/`, `/lists/` (+ `POST lists/reorder/`), `/tags/` |
-| Reminders | `GET reminders/due/`, `POST reminders/{id}/ack/`, `POST reminders/{id}/snooze/` |
-| Habits | `/habits/`, `POST habits/{id}/toggle/ {date?}` |
-| Focus | `/focus/` (list/create/delete), `GET focus/stats/` |
-| Dashboard | `GET dashboard/` |
-
-Every queryset is filtered by the authenticated owner, so another user's IDs return 404; foreign keys (list, tags, task) are ownership-validated on write.
-
-## Security notes
-- Passwords hashed by Django; password validators enforced; JWT access 30 min, refresh 7 days with rotation + blacklist-on-rotation; auth endpoints rate limited.
-- Tokens are kept in `localStorage` (simple SPA approach). This is exposed to XSS; React escapes output and no raw HTML is rendered. For higher assurance, move the refresh token to an HttpOnly cookie.
-- Forgot-password never reveals whether an email exists. No secrets are committed; `.env` is git-ignored.
-
-## Deployment on Vercel
-
-One Vercel project serves everything from this repo: the React app as static files, and Django as a Python serverless function (`api/index.py`) under `/api` on the **same domain** (so no CORS setup). Config lives in `vercel.json`.
-
-1. **Hosted PostgreSQL.** Vercel can't reach your PC's database. Create a free one (for example **Neon**, via Vercel's *Storage / Marketplace* tab or neon.tech) and copy its connection string. Prefer the *pooled* one (serverless opens many short connections), ending in `?sslmode=require`.
-2. **Create the tables** from your own PC (keeps the connection string off the internet and out of git). PowerShell:
-   ```powershell
-   cd backend; .\.venv\Scripts\Activate.ps1
-   $env:DATABASE_URL = "PASTE-YOUR-CONNECTION-STRING"
-   python manage.py migrate
-   ```
-3. **Import the project** at vercel.com/new → pick this GitHub repo. Leave Root Directory as the repo root and Framework Preset as **Other** (`vercel.json` supplies the build settings).
-4. **Environment variables** (Project → Settings → Environment Variables):
-
-   | Name | Value |
-   |---|---|
-   | `SECRET_KEY` | a long random string (`python -c "from django.core.management.utils import get_random_secret_key as g; print(g())"`) |
-   | `DEBUG` | `false` |
-   | `DATABASE_URL` | the Postgres connection string |
-   | `FRONTEND_URL` | your site URL, e.g. `https://your-project.vercel.app` (used in password-reset emails) |
-   | `CRON_SECRET` | optional; any random string. Enables the reminder-email cron (see below) |
-   | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | real SMTP settings. Without them, emails (password reset, reminders) are only printed to the function logs |
-   | `ALLOWED_HOSTS` | only if you add a custom domain (`*.vercel.app` is allowed automatically) |
-
-5. Click **Deploy**. Every push to `main` redeploys.
-
-**Serverless limitations to know about**
-- No always-on worker: reminder emails run from **Vercel Cron** (`/api/cron/send-reminders/`, protected by `CRON_SECRET`). On the free Hobby plan cron runs at most **once a day** (configured at 08:00 UTC in `vercel.json`); a Pro plan allows every minute (`* * * * *`). Browser notifications still fire within ~30s while the app is open.
-- Rate limiting uses per-instance memory, so limits are approximate on serverless. Put a WAF/Redis behind it for strict limits.
-- The Django admin has no CSS on Vercel (static files aren't collected); use it via the API or locally.
-- First request after idle can be slow (cold start).
-
-**Other hosts.** Anywhere that runs Python works too: `pip install -r backend/requirements.txt && python manage.py migrate`, serve `config.wsgi` with gunicorn behind HTTPS, run `python manage.py send_reminders --loop` as a second process, and serve `frontend/dist` as static files with an SPA fallback to `index.html`.
-
-## Not included (per scope)
-AI features, collaboration/sharing, attachments, Web Push for fully-closed browsers.
+## Limitations (honest list)
+- **Reminders only fire while TaskFlow is open in a browser.** Alerts with the app fully closed would need server-sent push (Firebase Cloud Messaging + a scheduled Cloud Function, which requires Firebase's paid Blaze plan). Not included. Reminder *emails* were removed with the Django backend for the same reason.
+- Completing a **repeating** task needs a connection (it runs a transaction). Everything else works offline.
+- Search and filters run in the browser over all your tasks, which is fine for personal use (thousands of tasks) but not for very large datasets.
+- Firebase Auth rate-limits abusive sign-in attempts itself, but there is no custom rate limiting.
+- Not included (per scope): AI features, sharing/collaboration, attachments.
+- Password reset uses Firebase's own email and hosted reset page; customise the email template in the Firebase console.

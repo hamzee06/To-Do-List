@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { api, errorMessage } from '@/lib/api'
+import { updateTask } from '@/lib/db'
+import { errorMessage } from '@/lib/errors'
 import { addDays, parseYmd, startOfWeek, WEEKDAYS, ymd } from '@/lib/dates'
 import { PRIORITIES, type Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -16,7 +17,7 @@ import { friendlyDate } from '@/lib/dates'
 type CalView = 'month' | 'week' | 'day'
 
 export function CalendarPage() {
-  const { today, openTask, bump, lists } = useData()
+  const { today, openTask, lists } = useData()
   const toast = useToast()
   const [view, setView] = useState<CalView>('month')
   const [cursor, setCursor] = useState(today)
@@ -49,12 +50,13 @@ export function CalendarPage() {
   const title = parseYmd(cursor).toLocaleDateString(undefined, view === 'day'
     ? { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' } : { month: 'long', year: 'numeric' })
 
-  const moveTask = async (taskId: string, date: string) => {
+  const moveTask = (taskId: string, date: string) => {
     setDragOver(null)
     const t = tasks.find((x) => x.id === taskId)
     if (!t || t.due_date === date) return
-    try { await api.patch(`/tasks/${taskId}/`, { due_date: date }); bump(); toast(`Moved to ${friendlyDate(date, today)}`, 'success') }
-    catch (e) { toast(errorMessage(e), 'error') }
+    updateTask(taskId, { due_date: date })
+      .then(() => toast(`Moved to ${friendlyDate(date, today)}`, 'success'))
+      .catch((e) => toast(errorMessage(e), 'error'))
   }
 
   const chip = (t: Task) => {
@@ -77,7 +79,7 @@ export function CalendarPage() {
     return (
       <div key={d} onClick={() => setCreating(d)}
         onDragOver={(e) => { e.preventDefault(); setDragOver(d) }} onDragLeave={() => setDragOver(null)}
-        onDrop={(e) => { e.preventDefault(); void moveTask(e.dataTransfer.getData('text/task'), d) }}
+        onDrop={(e) => { e.preventDefault(); moveTask(e.dataTransfer.getData('text/task'), d) }}
         className={cn('min-w-0 cursor-pointer border-b border-r p-1 transition-colors hover:bg-surface-2/60', tall ? 'min-h-[320px]' : 'min-h-[84px] md:min-h-[108px]',
           !inMonth && 'bg-bg/60 text-muted', dragOver === d && 'bg-accent/10')}>
         <div className={cn('mb-1 grid h-6 w-6 place-items-center rounded-full text-xs', d === today && 'bg-accent font-semibold text-accent-fg')}>{parseYmd(d).getDate()}</div>

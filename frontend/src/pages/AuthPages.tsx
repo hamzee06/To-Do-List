@@ -1,7 +1,7 @@
 import { CheckCircle2 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { api, errorMessage } from '@/lib/api'
+import { Link, useNavigate } from 'react-router-dom'
+import { errorMessage } from '@/lib/errors'
 import { APP_NAME } from '@/lib/utils'
 import { useAuth } from '@/context/auth'
 import { Button, FieldError, Input, Label } from '@/components/ui/primitives'
@@ -44,8 +44,7 @@ export function LoginPage() {
     if (Object.keys(errs).length) return
     setBusy(true)
     try { await login(email, password); navigate('/') } catch (err) {
-      const status = (err as { response?: { status: number } }).response?.status
-      setErrors({ form: status === 401 ? 'Incorrect email or password.' : errorMessage(err) })
+      setErrors({ form: errorMessage(err) })
     } finally { setBusy(false) }
   }
 
@@ -79,13 +78,9 @@ export function RegisterPage() {
     setErrors(errs)
     if (Object.keys(errs).length) return
     setBusy(true)
-    try { await register(email.trim().toLowerCase(), password, name.trim()); navigate('/') } catch (err) {
-      const data = (err as { response?: { data?: Record<string, string[] | string> } }).response?.data
-      if (data && typeof data === 'object') {
-        const mapped: Record<string, string> = {}
-        for (const [k, v] of Object.entries(data)) mapped[k === 'non_field_errors' ? 'form' : k] = Array.isArray(v) ? v[0] : String(v)
-        setErrors(Object.keys(mapped).length ? mapped : { form: errorMessage(err) })
-      } else setErrors({ form: errorMessage(err) })
+    try { await register(email, password, name.trim()); navigate('/') } catch (err) {
+      const msg = errorMessage(err)
+      setErrors((err as { code?: string }).code === 'auth/email-already-in-use' ? { email: msg } : { form: msg })
     } finally { setBusy(false) }
   }
 
@@ -103,6 +98,7 @@ export function RegisterPage() {
 }
 
 export function ForgotPasswordPage() {
+  const { sendReset } = useAuth()
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
@@ -112,7 +108,7 @@ export function ForgotPasswordPage() {
     e.preventDefault()
     if (!emailRe.test(email)) { setError('Enter a valid email address.'); return }
     setBusy(true)
-    try { await api.post('/auth/forgot-password/', { email }); setSent(true) } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
+    try { await sendReset(email); setSent(true) } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
   }
 
   return (
@@ -123,33 +119,6 @@ export function ForgotPasswordPage() {
           <Button type="submit" className="w-full" loading={busy}>Send reset link</Button>
         </form>
       )}
-    </Card>
-  )
-}
-
-export function ResetPasswordPage() {
-  const [params] = useSearchParams()
-  const navigate = useNavigate()
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (password.length < 8) { setError('Use at least 8 characters.'); return }
-    setBusy(true)
-    try {
-      await api.post('/auth/reset-password/', { uid: params.get('uid'), token: params.get('token'), password })
-      navigate('/login')
-    } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
-  }
-
-  return (
-    <Card title="Choose a new password" subtitle="Pick something you haven’t used before.">
-      <form onSubmit={submit} className="space-y-4" noValidate>
-        <div><Label htmlFor="pw">New password</Label><Input id="pw" type="password" autoComplete="new-password" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} /><FieldError message={error} /></div>
-        <Button type="submit" className="w-full" loading={busy}>Update password</Button>
-      </form>
     </Card>
   )
 }

@@ -1,7 +1,6 @@
 import { Pause, Play, RotateCcw, SkipForward, Timer } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { api } from '@/lib/api'
-import type { FocusStats, Task } from '@/lib/types'
+import { useMemo } from 'react'
+import { focusStats } from '@/lib/logic'
 import { cn } from '@/lib/utils'
 import { useData } from '@/context/data'
 import { modeMinutes, useFocus, type Mode } from '@/context/focus'
@@ -42,19 +41,13 @@ export function TimerControls({ compact = false }: { compact?: boolean }) {
 }
 
 export function FocusPage() {
-  const { state, selectTask, settings, setSettings, sessionsVersion } = useFocus()
-  const { version } = useData()
-  const [tasks, setTasks] = useState<Task[]>([])
-  const [stats, setStats] = useState<FocusStats | null>(null)
-  const [history, setHistory] = useState<{ id: string; task: string | null; duration_seconds: number; completed_at: string }[]>([])
+  const { state, selectTask, settings, setSettings } = useFocus()
+  const { tasks: all, focus, today, tz } = useData()
+  const tasks = useMemo(() => all.filter((t) => !t.completed), [all])
+  const stats = useMemo(() => focusStats(focus, today, tz), [focus, today, tz])
+  const history = useMemo(() => focus.filter((f) => f.kind === 'focus').slice(0, 8), [focus])
 
-  useEffect(() => { api.get<Task[]>('/tasks/', { params: { view: 'all' } }).then((r) => setTasks(r.data)).catch(() => {}) }, [version])
-  useEffect(() => {
-    api.get('/focus/stats/').then((r) => setStats(r.data)).catch(() => {})
-    api.get('/focus/').then((r) => setHistory(r.data.slice(0, 8))).catch(() => {})
-  }, [sessionsVersion])
-
-  const max = Math.max(1, ...(stats?.last_7_days.map((d) => d.minutes) ?? [1]))
+  const max = Math.max(1, ...(stats.last_7_days.map((d) => d.minutes)))
   const num = (k: keyof typeof settings, v: string) => setSettings({ ...settings, [k]: Math.min(180, Math.max(1, Number(v) || 1)) })
 
   return (
@@ -76,11 +69,11 @@ export function FocusPage() {
           <div className="rounded-2xl border bg-surface p-5">
             <h2 className="mb-3 text-sm font-semibold">Today</h2>
             <div className="mb-4 grid grid-cols-2 gap-3 text-center">
-              <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-semibold">{stats?.today_sessions ?? '–'}</p><p className="text-xs text-muted">Sessions</p></div>
-              <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-semibold">{stats?.today_minutes ?? '–'}</p><p className="text-xs text-muted">Minutes</p></div>
+              <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-semibold">{stats.today_sessions}</p><p className="text-xs text-muted">Sessions</p></div>
+              <div className="rounded-xl bg-surface-2 p-3"><p className="text-2xl font-semibold">{stats.today_minutes}</p><p className="text-xs text-muted">Minutes</p></div>
             </div>
             <div className="flex h-16 items-end gap-1.5" aria-label="Focus minutes, last 7 days">
-              {stats?.last_7_days.map((d) => (
+              {stats.last_7_days.map((d) => (
                 <div key={d.date} className="flex flex-1 flex-col items-center gap-1" title={`${d.date}: ${d.minutes} min`}>
                   <div className="w-full rounded-t bg-accent/70" style={{ height: `${Math.max(3, (d.minutes / max) * 100)}%` }} />
                 </div>))}

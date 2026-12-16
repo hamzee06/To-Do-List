@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
-import { addDays, todayIn, utcIsoToZoned, zonedToUtcIso, startOfWeek, parseYmd, ymd } from '@/lib/dates'
-import { errorMessage } from '@/lib/api'
+import { describe, expect, it } from 'vitest'
+import { addDays, parseYmd, startOfWeek, todayIn, utcIsoToZoned, ymd, zonedToUtcIso } from '@/lib/dates'
+import { errorMessage } from '@/lib/errors'
 
 describe('date helpers (timezone safety)', () => {
   it('computes "today" in the configured timezone, not the browser one', () => {
@@ -27,16 +27,14 @@ describe('date helpers (timezone safety)', () => {
 })
 
 describe('error messages', () => {
-  it('flattens DRF validation errors', () => {
-    const err = { response: { data: { title: ['This field may not be blank.'] } } }
-    expect(errorMessage(err)).toBe('title: This field may not be blank.')
+  it('maps Firebase auth and Firestore codes', () => {
+    expect(errorMessage({ code: 'auth/invalid-credential' })).toBe('Incorrect email or password.')
+    expect(errorMessage({ code: 'auth/email-already-in-use' })).toMatch(/already exists/)
+    expect(errorMessage({ code: 'permission-denied' })).toMatch(/permission/i)
+    expect(errorMessage({ code: 'unavailable' })).toMatch(/cannot reach the server/i)
   })
-  it('reports network failures', () => {
-    expect(errorMessage({})).toMatch(/cannot reach the server/i)
-  })
-  it('prefers detail', () => {
-    expect(errorMessage({ response: { data: { detail: 'Nope' } } })).toBe('Nope')
+  it('passes through our own validation messages but hides raw SDK text', () => {
+    expect(errorMessage(new Error('Enter a task title.'))).toBe('Enter a task title.')
+    expect(errorMessage({ code: 'weird/unknown', message: 'Firebase: Error (weird)' })).toMatch(/something went wrong/i)
   })
 })
-
-vi.stubGlobal('localStorage', window.localStorage)

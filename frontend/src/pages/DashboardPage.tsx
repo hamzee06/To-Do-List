@@ -1,8 +1,10 @@
 import { AlertCircle, Check, CheckCircle2, Flame, ListTodo } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { api, errorMessage } from '@/lib/api'
-import type { Dashboard } from '@/lib/types'
+import { toggleHabitDay } from '@/lib/db'
+import { utcIsoToZoned } from '@/lib/dates'
+import { errorMessage } from '@/lib/errors'
+import { focusStats, habitView } from '@/lib/logic'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/auth'
 import { useData } from '@/context/data'
@@ -23,22 +25,32 @@ function Stat({ icon, label, value, tone }: { icon: React.ReactNode; label: stri
 
 export function DashboardPage() {
   const { user } = useAuth()
-  const { version, today } = useData()
+  const { tasks, habits: habitDocs, focus, today, tz, ready, loadError } = useData()
   const toast = useToast()
-  const [data, setData] = useState<Dashboard | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
 
-  useEffect(() => {
-    api.get<Dashboard>('/dashboard/').then((r) => { setData(r.data); setError(null) }).catch((e) => setError(errorMessage(e, 'Could not load dashboard.')))
-  }, [version, tick])
+  // Every figure is computed from the user's real Firestore documents.
+  const data = useMemo(() => {
+    const open = tasks.filter((t) => !t.completed)
+    const stats = focusStats(focus, today, tz)
+    return {
+      completed_today: tasks.filter((t) => t.completed_at && utcIsoToZoned(t.completed_at, tz).date === today).length,
+      pending: open.length,
+      overdue: open.filter((t) => t.due_date && t.due_date < today).length,
+      upcoming: open.filter((t) => t.due_date && t.due_date >= today)
+        .sort((a, b) => (a.due_date! + (a.due_time ?? '')).localeCompare(b.due_date! + (b.due_time ?? ''))).slice(0, 5),
+      habits: habitDocs.map((h) => habitView(h, today)),
+      focus_minutes_today: stats.today_minutes,
+      focus_sessions_today: stats.today_sessions,
+    }
+  }, [tasks, habitDocs, focus, today, tz])
 
-  const toggleHabit = async (id: string) => {
-    try { await api.post(`/habits/${id}/toggle/`, {}); setTick((t) => t + 1) } catch (e) { toast(errorMessage(e), 'error') }
+  const toggleHabit = (id: string) => {
+    const d = habitDocs.find((h) => h.id === id)
+    if (d) toggleHabitDay(d, today).catch((e) => toast(errorMessage(e), 'error'))
   }
 
-  if (error) return <ErrorState message={error} onRetry={() => setTick((t) => t + 1)} />
-  if (!data) return <div className="grid place-items-center py-24"><Spinner /></div>
+  if (loadError) return <ErrorState message={loadError} />
+  if (!ready) return <div className="grid place-items-center py-24"><Spinner /></div>
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
@@ -65,7 +77,7 @@ export function DashboardPage() {
           {data.habits.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted">No habits yet. <Link to="/habits" className="text-accent hover:underline">Create one</Link></p>
             : <ul className="divide-y rounded-xl border bg-surface">{data.habits.map((h) => (
               <li key={h.id} className="flex items-center gap-3 px-4 py-2.5">
-                <button onClick={() => void toggleHabit(h.id)} aria-pressed={h.done_today} aria-label={`${h.done_today ? 'Undo' : 'Check in'} ${h.name}`}
+                <button onClick={() => toggleHabit(h.id)} aria-pressed={h.done_today} aria-label={`${h.done_today ? 'Undo' : 'Check in'} ${h.name}`}
                   className="grid h-6 w-6 place-items-center rounded-full border-2 text-white" style={{ borderColor: h.color, background: h.done_today ? h.color : undefined }}>{h.done_today && <Check className="h-3.5 w-3.5" />}</button>
                 <span className={cn('flex-1 text-sm', h.done_today && 'text-muted line-through')}>{h.name}</span>
                 <span className="flex items-center gap-1 text-xs text-muted"><Flame className="h-3.5 w-3.5" />{h.streak}</span>

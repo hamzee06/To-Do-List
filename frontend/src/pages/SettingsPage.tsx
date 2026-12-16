@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, errorMessage, tokens } from '@/lib/api'
+import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/context/auth'
 import { ACCENTS, useTheme } from '@/context/theme'
@@ -21,7 +21,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 }
 
 export function SettingsPage() {
-  const { user, updateMe, logout } = useAuth()
+  const { user, updateMe, logout, changePassword: changePw } = useAuth()
   const { theme, setTheme, accent, setAccent } = useTheme()
   const toast = useToast()
   const navigate = useNavigate()
@@ -44,12 +44,11 @@ export function SettingsPage() {
     if (next.length < 8) { setPwErr('New password must be at least 8 characters.'); return }
     setBusy(true)
     try {
-      const { data } = await api.post('/auth/change-password/', { current_password: cur, new_password: next })
-      tokens.set(data.access, data.refresh)
+      await changePw(cur, next)
       setCur(''); setNext(''); setPwErr(''); toast('Password changed.', 'success')
     } catch (err) {
-      const d = (err as { response?: { data?: Record<string, string[]> } }).response?.data
-      setPwErr(d?.current_password?.[0] ?? d?.new_password?.[0] ?? errorMessage(err))
+      const code = (err as { code?: string }).code
+      setPwErr(code === 'auth/wrong-password' || code === 'auth/invalid-credential' ? 'Current password is incorrect.' : errorMessage(err))
     } finally { setBusy(false) }
   }
 

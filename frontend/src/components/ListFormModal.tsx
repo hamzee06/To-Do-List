@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, errorMessage } from '@/lib/api'
+import { createList, deleteList, reorderLists, updateList } from '@/lib/db'
+import { errorMessage } from '@/lib/errors'
 import type { TaskList } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useData } from '@/context/data'
@@ -14,38 +15,34 @@ export const LIST_COLORS = ['#4f6ef7', '#7c5cff', '#e5484d', '#f59e0b', '#22a06b
 export function ListFormModal({ open, onClose, list, onDeleted }: {
   open: boolean; onClose: () => void; list?: TaskList; onDeleted?: () => void
 }) {
-  const { lists, bump } = useData()
+  const { lists } = useData()
   const toast = useToast()
   const [name, setName] = useState('')
   const [color, setColor] = useState(LIST_COLORS[0])
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
 
   useEffect(() => { if (open) { setName(list?.name ?? ''); setColor(list?.color ?? LIST_COLORS[0]); setError('') } }, [open, list])
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim()) { setError('Enter a list name.'); return }
-    setBusy(true)
-    try {
-      if (list) await api.patch(`/lists/${list.id}/`, { name: name.trim(), color })
-      else await api.post('/lists/', { name: name.trim(), color })
-      bump(); onClose()
-    } catch (err) { setError(errorMessage(err)) } finally { setBusy(false) }
+    const p = list ? updateList(list.id, { name: name.trim(), color }) : createList(name, color, lists.length)
+    p.catch((err) => toast(errorMessage(err), 'error'))
+    onClose()
   }
 
   const remove = async () => {
     if (!list || !confirm(`Delete "${list.name}"? Its tasks move to Inbox.`)) return
-    try { await api.delete(`/lists/${list.id}/`); bump(); onClose(); onDeleted?.() } catch (err) { toast(errorMessage(err), 'error') }
+    try { await deleteList(list.id); onClose(); onDeleted?.() } catch (err) { toast(errorMessage(err), 'error') }
   }
 
-  const move = async (dir: -1 | 1) => {
+  const move = (dir: -1 | 1) => {
     if (!list) return
     const ids = lists.map((l) => l.id)
     const i = ids.indexOf(list.id), j = i + dir
     if (j < 0 || j >= ids.length) return
     ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    try { await api.post('/lists/reorder/', { ids }); bump() } catch (err) { toast(errorMessage(err), 'error') }
+    reorderLists(ids).catch((err) => toast(errorMessage(err), 'error'))
   }
 
   return (
@@ -68,12 +65,12 @@ export function ListFormModal({ open, onClose, list, onDeleted }: {
         <div className="flex items-center justify-between pt-1">
           {list ? (
             <div className="flex gap-1">
-              <Button type="button" variant="ghost" size="icon" onClick={() => void move(-1)} aria-label="Move list up"><ArrowUp className="h-4 w-4" /></Button>
-              <Button type="button" variant="ghost" size="icon" onClick={() => void move(1)} aria-label="Move list down"><ArrowDown className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" onClick={() => move(-1)} aria-label="Move list up"><ArrowUp className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" onClick={() => move(1)} aria-label="Move list down"><ArrowDown className="h-4 w-4" /></Button>
               <Button type="button" variant="ghost" onClick={remove} className="text-danger">Delete</Button>
             </div>
           ) : <span />}
-          <Button type="submit" loading={busy}>{list ? 'Save' : 'Create list'}</Button>
+          <Button type="submit">{list ? 'Save' : 'Create list'}</Button>
         </div>
       </form>
     </Modal>

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { api } from '@/lib/api'
+import { addFocusSession } from '@/lib/db'
 import { useToast } from './toast'
 
 export type Mode = 'focus' | 'short_break' | 'long_break'
@@ -95,9 +95,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     beep()
     if (from.mode === 'focus') {
       try {
-        await api.post('/focus/', {
-          task: from.taskId, kind: 'focus', duration_seconds: settings.focus * 60, completed_at: finishedAt,
-        })
+        await addFocusSession({ task: from.taskId, kind: 'focus', duration_seconds: settings.focus * 60, completed_at: finishedAt })
         setSessionsVersion((v) => v + 1)
       } catch { toast('Session finished, but saving it failed.', 'error') }
     }

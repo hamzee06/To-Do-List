@@ -1,12 +1,11 @@
 .env
 .env.*
 !.env.example
-.venv/
-__pycache__/
-*.pyc
-*.sqlite3
+!.env.emulator
 node_modules/
 dist/
-staticfiles/
-.pytest_cache/
 *.log
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

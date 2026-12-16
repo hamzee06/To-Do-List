@@ -4,11 +4,11 @@ import { PRIORITIES, type Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useData } from '@/context/data'
 import { useToast } from '@/context/toast'
-import { errorMessage } from '@/lib/api'
-import { setCompleted } from '@/hooks/useTasks'
+import { errorMessage } from '@/lib/errors'
+import { setCompleted } from '@/lib/db'
 
 export function TaskRow({ task, showList = true }: { task: Task; showList?: boolean }) {
-  const { lists, tags, today, bump, openTask, selectedTaskId } = useData()
+  const { lists, tags, today, openTask, selectedTaskId } = useData()
   const toast = useToast()
   const list = lists.find((l) => l.id === task.list)
   const overdue = !task.completed && task.due_date !== null && task.due_date < today
@@ -16,9 +16,10 @@ export function TaskRow({ task, showList = true }: { task: Task; showList?: bool
   const doneSubs = task.subtasks.filter((s) => s.done).length
   const taskTags = tags.filter((t) => task.tags.includes(t.id))
 
-  const toggle = async (e: React.MouseEvent) => {
+  const toggle = (e: React.MouseEvent) => {
     e.stopPropagation()
-    try { await setCompleted(task.id, !task.completed); bump() } catch (err) { toast(errorMessage(err), 'error') }
+    // The live snapshot updates the list instantly; only failures need reporting.
+    setCompleted(task, !task.completed).catch((err) => toast(errorMessage(err), 'error'))
   }
 
   return (

@@ -1,3 +1,4 @@
+// Shapes of the documents stored in Firestore under users/{uid}/… (ids come from the document id).
 export interface Profile {
   timezone: string
   theme: 'light' | 'dark' | 'system'
@@ -7,41 +8,43 @@ export interface Profile {
 export interface User { id: string; email: string; first_name: string; profile: Profile }
 export interface TaskList { id: string; name: string; color: string; position: number }
 export interface Tag { id: string; name: string; color: string }
-export interface Subtask { id: string; task: string; title: string; done: boolean; position: number }
+export interface Subtask { id: string; title: string; done: boolean }
 export type Recurrence = 'none' | 'daily' | 'weekly' | 'monthly'
 export interface Task {
   id: string
   title: string
   description: string
   priority: 0 | 1 | 2 | 3
-  due_date: string | null
-  due_time: string | null
+  due_date: string | null      // 'YYYY-MM-DD' in the user's timezone (never shifted by UTC)
+  due_time: string | null      // 'HH:MM'
   completed: boolean
-  completed_at: string | null
-  recurrence: Recurrence
-  recurrence_days: number[]
-  list: string | null
-  tags: string[]
+  completed_at: string | null  // ISO instant (UTC)
+  list: string | null          // list id; null = Inbox
+  tags: string[]               // tag ids
   subtasks: Subtask[]
-  reminder_at: string | null
+  reminder_at: string | null   // ISO instant (UTC)
+  reminder_notified: boolean
+  recurrence: Recurrence
+  recurrence_days: number[]    // weekdays, Monday = 0
+  recurrence_source: string | null
+  anchor_day: number | null    // day-of-month a monthly series keeps (31st -> last day of short months)
+  created_at: number
 }
 export interface Counts {
   inbox: number; today: number; upcoming: number; all: number; overdue: number
   lists: Record<string, number>
 }
-export interface HabitDay { date: string; done: boolean }
-export interface Habit {
+export interface HabitDoc {
   id: string; name: string; color: string; frequency: 'daily' | 'weekly'; weekly_target: number
+  done_dates: string[]; created_at: number
+}
+export interface HabitDay { date: string; done: boolean }
+export interface Habit extends HabitDoc {
   streak: number; week: HabitDay[]; done_today: boolean; week_count: number
 }
-export interface FocusStats {
-  today_sessions: number; today_minutes: number; total_sessions: number
-  last_7_days: { date: string; minutes: number }[]
-}
-export interface DueReminder { id: string; task: string; task_title: string; remind_at: string }
-export interface Dashboard {
-  completed_today: number; pending: number; overdue: number
-  upcoming: Task[]; habits: Habit[]; focus_minutes_today: number; focus_sessions_today: number
+export interface FocusSession {
+  id: string; task: string | null; kind: 'focus' | 'short_break' | 'long_break'
+  duration_seconds: number; completed_at: string
 }
 
 export const PRIORITIES = [

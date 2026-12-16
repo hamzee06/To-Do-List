@@ -1,7 +1,8 @@
 import { Calendar, CheckCircle2, ChevronsLeft, ChevronsRight, CalendarClock, Inbox, LayoutDashboard, ListTodo, LogOut, Plus, Repeat2, Settings, Sun, Timer } from 'lucide-react'
 import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { api, errorMessage } from '@/lib/api'
+import { reorderLists } from '@/lib/db'
+import { errorMessage } from '@/lib/errors'
 import { APP_NAME, cn } from '@/lib/utils'
 import { useAuth } from '@/context/auth'
 import { useData } from '@/context/data'
@@ -26,7 +27,7 @@ function Item({ to, icon, label, count, collapsed, onNavigate, accent, dragProps
 }
 
 export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolean; onToggle?: () => void; onNavigate?: () => void }) {
-  const { lists, counts, bump } = useData()
+  const { lists, counts } = useData()
   const { user, logout } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
@@ -34,12 +35,12 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
   const [dragId, setDragId] = useState<string | null>(null)
   const ic = 'h-[18px] w-[18px]'
 
-  const dropOn = async (targetId: string) => {
+  const dropOn = (targetId: string) => {
     if (!dragId || dragId === targetId) return
     const ids = lists.map((l) => l.id).filter((i) => i !== dragId)
     ids.splice(ids.indexOf(targetId), 0, dragId)
     setDragId(null)
-    try { await api.post('/lists/reorder/', { ids }); bump() } catch (e) { toast(errorMessage(e), 'error') }
+    reorderLists(ids).catch((e) => toast(errorMessage(e), 'error'))
   }
 
   const heading = (t: string) => !collapsed && <p className="px-3 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted">{t}</p>
@@ -76,7 +77,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate }: { collapsed: boolea
         {lists.map((l) => (
           <Item key={l.id} to={`/list/${l.id}`} label={l.name} count={counts?.lists[l.id]} collapsed={collapsed} onNavigate={onNavigate}
             icon={<span className="block h-2.5 w-2.5 rounded-full" style={{ background: l.color }} />}
-            dragProps={{ draggable: true, onDragStart: () => setDragId(l.id), onDragOver: (e) => e.preventDefault(), onDrop: () => void dropOn(l.id), onDragEnd: () => setDragId(null) }} />
+            dragProps={{ draggable: true, onDragStart: () => setDragId(l.id), onDragOver: (e) => e.preventDefault(), onDrop: () => dropOn(l.id), onDragEnd: () => setDragId(null) }} />
         ))}
       </nav>
 

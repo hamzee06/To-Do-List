@@ -1,42 +1,42 @@
 import { useEffect, useRef } from 'react'
-import { api } from '@/lib/api'
-import type { DueReminder } from '@/lib/types'
+import { claimReminder } from '@/lib/db'
 import { useAuth } from '@/context/auth'
 import { useData } from '@/context/data'
 import { useToast } from '@/context/toast'
 
-/** Polls for due reminders while the app is open and shows a browser notification.
- *  The server-side `send_reminders` worker covers email when the tab is closed. */
+/** While the app is open: shows a browser notification when a task's reminder time passes.
+ *  (Reminders when the app is fully closed need a server push, which this serverless-free setup doesn't include.) */
 export function ReminderWatcher() {
   const { user } = useAuth()
-  const { openTask, bump } = useData()
+  const { tasks, openTask } = useData()
   const toast = useToast()
+  const tasksRef = useRef(tasks)
   const seen = useRef(new Set<string>())
+  tasksRef.current = tasks
+  const notify = user?.profile.browser_notifications
 
   useEffect(() => {
-    let alive = true
     const check = async () => {
-      try {
-        const { data } = await api.get<DueReminder[]>('/reminders/due/')
-        for (const r of data) {
-          if (!alive || seen.current.has(r.id)) continue
-          seen.current.add(r.id)
-          // ack claims the reminder atomically, so two open tabs can't both notify
-          const { data: res } = await api.post(`/reminders/${r.id}/ack/`)
-          if (!res.claimed) continue
-          toast(`Reminder: ${r.task_title}`, 'info')
-          if (user?.profile.browser_notifications && 'Notification' in window && Notification.permission === 'granted') {
-            const n = new Notification('Task reminder', { body: r.task_title, tag: r.id })
-            n.onclick = () => { window.focus(); openTask(r.task) }
-          }
-          bump()
+      const now = new Date().toISOString()
+      for (const t of tasksRef.current) {
+        if (!t.reminder_at || t.reminder_notified || t.completed || t.reminder_at > now) continue
+        const key = `${t.id}@${t.reminder_at}`
+        if (seen.current.has(key)) continue
+        seen.current.add(key)
+        try {
+          if (!(await claimReminder(t.id))) continue
+        } catch { seen.current.delete(key); continue } // offline: retry next tick
+        toast(`Reminder: ${t.title}`, 'info')
+        if (notify && 'Notification' in window && Notification.permission === 'granted') {
+          const n = new Notification('Task reminder', { body: t.title, tag: t.id })
+          n.onclick = () => { window.focus(); openTask(t.id) }
         }
-      } catch { /* offline or logged out: try next tick */ }
+      }
     }
     void check()
-    const id = setInterval(check, 30_000)
-    return () => { alive = false; clearInterval(id) }
-  }, [user?.profile.browser_notifications, openTask, bump, toast])
+    const id = setInterval(check, 15_000)
+    return () => clearInterval(id)
+  }, [notify, openTask, toast])
 
   return null
 }
