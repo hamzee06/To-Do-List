@@ -227,3 +227,15 @@ def test_reminder_due_ack_and_email_once(mailoutbox):
     # snooze makes it pending again
     assert c.post(f"/api/reminders/{rid}/snooze/", {"minutes": 10}, format="json").status_code == 200
     assert Reminder.objects.get(pk=rid).notified_at is None
+
+
+# ---------- scheduled job ----------
+def test_cron_endpoint_requires_secret(settings):
+    c = APIClient()
+    settings.CRON_SECRET = ""
+    assert c.get("/api/cron/send-reminders/").status_code == 404  # disabled until configured
+    settings.CRON_SECRET = "s3cret-value"
+    assert c.get("/api/cron/send-reminders/").status_code == 401
+    assert c.get("/api/cron/send-reminders/", HTTP_AUTHORIZATION="Bearer wrong").status_code == 401
+    ok = c.get("/api/cron/send-reminders/", HTTP_AUTHORIZATION="Bearer s3cret-value")
+    assert ok.status_code == 200 and ok.json() == {"emails_sent": 0}

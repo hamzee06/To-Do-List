@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppShell } from '@/components/AppShell'
-import { Spinner } from '@/components/ui/primitives'
+import { ErrorState, Spinner } from '@/components/ui/primitives'
 import { useAuth } from '@/context/auth'
 import { DataProvider } from '@/context/data'
 import { FocusProvider } from '@/context/focus'
@@ -13,8 +13,13 @@ import { TasksPage } from '@/pages/TasksPage'
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from '@/pages/AuthPages'
 
 function Protected() {
-  const { user, loading } = useAuth()
+  const { user, loading, unreachable, retry } = useAuth()
   if (loading) return <div className="grid h-full place-items-center"><Spinner className="h-8 w-8" /></div>
+  if (!user && unreachable) return (
+    <div className="grid h-full place-items-center p-6">
+      <ErrorState message="You’re offline or the server can’t be reached. Your tasks are safe — try again when you’re connected." onRetry={retry} />
+    </div>
+  )
   if (!user) return <Navigate to="/login" replace />
   return <DataProvider><FocusProvider><AppShell /></FocusProvider></DataProvider>
 }

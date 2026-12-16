@@ -28,5 +28,6 @@ urlpatterns = [
     path("auth/change-password/", views.change_password),
     path("me/", views.MeView.as_view()),
     path("dashboard/", views.dashboard),
+    path("cron/send-reminders/", views.cron_send_reminders),
     path("", include(router.urls)),
 ]

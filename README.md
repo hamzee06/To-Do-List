@@ -54,6 +54,19 @@ cd backend; .\.venv\Scripts\Activate.ps1
 python manage.py send_reminders --loop        # or run once per minute via Task Scheduler without --loop
 ```
 
+## Using it on your phone
+
+**Same Wi-Fi (no hosting needed).** The dev server listens on your network and proxies `/api` to Django, so only one port is exposed.
+1. Start Django and `npm run dev` as above. Find your PC's address: `ipconfig` → Wi-Fi → IPv4 (e.g. `192.168.1.15`).
+2. Allow the port through Windows Firewall (run **PowerShell as Administrator**, once). Your Wi-Fi should be set to a *Private* network (Settings → Network → Wi-Fi → Properties → Private); avoid opening this on Public networks:
+   ```powershell
+   New-NetFirewallRule -DisplayName "TaskFlow dev (5173)" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Private
+   ```
+3. On the phone (same Wi-Fi) open `http://<pc-ip>:5173`. Use *Add to Home Screen* for a full-screen shortcut.
+   Guest/"client isolation" Wi-Fi networks block device-to-device traffic and won't work.
+
+**Installable app (PWA).** The app ships a web manifest, icons and a service worker (`frontend/public`). Browsers only allow installing / service workers on **HTTPS or localhost**, so the "Install app" prompt appears once deployed over HTTPS (or via `npm run build && npm run preview` on `localhost`). The service worker caches only the UI shell and static assets, **never** `/api` responses, and the app shows a retry screen (without logging you out) when offline.
+
 ## Tests
 ```powershell
 cd backend; python -m pytest -q          # 17 tests: auth, permissions, tasks, recurrence, habits, focus, reminders
@@ -92,10 +105,39 @@ Every queryset is filtered by the authenticated owner, so another user's IDs ret
 - Tokens are kept in `localStorage` (simple SPA approach). This is exposed to XSS; React escapes output and no raw HTML is rendered. For higher assurance, move the refresh token to an HttpOnly cookie.
 - Forgot-password never reveals whether an email exists. No secrets are committed; `.env` is git-ignored.
 
-## Deployment
-1. Provision PostgreSQL; set `DEBUG=false`, a strong `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, and real SMTP `EMAIL_*`.
-2. Backend: `pip install -r requirements.txt && python manage.py migrate && python manage.py collectstatic --noinput`, run with `gunicorn config.wsgi` behind HTTPS (nginx/Caddy). Run `python manage.py send_reminders --loop` as a second managed process.
-3. Frontend: `npm run build`, serve `frontend/dist` as static files with an SPA fallback to `index.html`; either reverse-proxy `/api` to the backend (no config needed) or set `VITE_API_URL` at build time.
+## Deployment on Vercel
+
+One Vercel project serves everything from this repo: the React app as static files, and Django as a Python serverless function (`api/index.py`) under `/api` on the **same domain** (so no CORS setup). Config lives in `vercel.json`.
+
+1. **Hosted PostgreSQL.** Vercel can't reach your PC's database. Create a free one (for example **Neon**, via Vercel's *Storage / Marketplace* tab or neon.tech) and copy its connection string. Prefer the *pooled* one (serverless opens many short connections), ending in `?sslmode=require`.
+2. **Create the tables** from your own PC (keeps the connection string off the internet and out of git). PowerShell:
+   ```powershell
+   cd backend; .\.venv\Scripts\Activate.ps1
+   $env:DATABASE_URL = "PASTE-YOUR-CONNECTION-STRING"
+   python manage.py migrate
+   ```
+3. **Import the project** at vercel.com/new → pick this GitHub repo. Leave Root Directory as the repo root and Framework Preset as **Other** (`vercel.json` supplies the build settings).
+4. **Environment variables** (Project → Settings → Environment Variables):
+
+   | Name | Value |
+   |---|---|
+   | `SECRET_KEY` | a long random string (`python -c "from django.core.management.utils import get_random_secret_key as g; print(g())"`) |
+   | `DEBUG` | `false` |
+   | `DATABASE_URL` | the Postgres connection string |
+   | `FRONTEND_URL` | your site URL, e.g. `https://your-project.vercel.app` (used in password-reset emails) |
+   | `CRON_SECRET` | optional; any random string. Enables the reminder-email cron (see below) |
+   | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | real SMTP settings. Without them, emails (password reset, reminders) are only printed to the function logs |
+   | `ALLOWED_HOSTS` | only if you add a custom domain (`*.vercel.app` is allowed automatically) |
+
+5. Click **Deploy**. Every push to `main` redeploys.
+
+**Serverless limitations to know about**
+- No always-on worker: reminder emails run from **Vercel Cron** (`/api/cron/send-reminders/`, protected by `CRON_SECRET`). On the free Hobby plan cron runs at most **once a day** (configured at 08:00 UTC in `vercel.json`); a Pro plan allows every minute (`* * * * *`). Browser notifications still fire within ~30s while the app is open.
+- Rate limiting uses per-instance memory, so limits are approximate on serverless. Put a WAF/Redis behind it for strict limits.
+- The Django admin has no CSS on Vercel (static files aren't collected); use it via the API or locally.
+- First request after idle can be slow (cold start).
+
+**Other hosts.** Anywhere that runs Python works too: `pip install -r backend/requirements.txt && python manage.py migrate`, serve `config.wsgi` with gunicorn behind HTTPS, run `python manage.py send_reminders --loop` as a second process, and serve `frontend/dist` as static files with an SPA fallback to `index.html`.
 
 ## Not included (per scope)
 AI features, collaboration/sharing, attachments, Web Push for fully-closed browsers.

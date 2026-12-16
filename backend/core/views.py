@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status, viewsets
-from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
+from rest_framework.decorators import action, api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -110,6 +110,27 @@ def change_password(request):
     request.user.set_password(ser.validated_data["new_password"])
     request.user.save()
     return Response(tokens_for(request.user))  # fresh session; old refresh tokens remain until expiry/logout
+
+
+# ---------- scheduled job (Vercel Cron) ----------
+@api_view(["GET", "POST"])
+@authentication_classes([])  # the bearer token is the cron secret, not a user JWT
+@permission_classes([AllowAny])
+@throttle_classes([])
+def cron_send_reminders(request):
+    """Runs the reminder-email pass. Serverless hosts have no always-on worker, so a cron calls this.
+    Disabled (404) unless CRON_SECRET is set, and requires it as a bearer token."""
+    import hmac
+
+    from core.management.commands.send_reminders import process_due_reminders
+
+    secret = settings.CRON_SECRET
+    if not secret:
+        return Response(status=404)
+    supplied = request.headers.get("Authorization", "").removeprefix("Bearer ")
+    if not hmac.compare_digest(supplied.encode(), secret.encode()):
+        return Response({"detail": "Unauthorized."}, status=401)
+    return Response({"emails_sent": process_due_reminders()})
 
 
 # ---------- owner-scoped base ----------

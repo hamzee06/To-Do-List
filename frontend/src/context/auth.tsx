@@ -5,6 +5,9 @@ import type { Profile, User } from '@/lib/types'
 interface AuthCtx {
   user: User | null
   loading: boolean
+  /** Saved session exists but the server couldn't be reached (offline / server down). */
+  unreachable: boolean
+  retry: () => void
   login: (email: string, password: string) => Promise<void>
   register: (email: string, password: string, firstName: string) => Promise<void>
   logout: () => Promise<void>
@@ -16,11 +19,19 @@ export const useAuth = () => useContext(Ctx)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(!!tokens.access)
+  const [unreachable, setUnreachable] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!tokens.access) return
-    api.get<User>('/me/').then((r) => setUser(r.data)).catch(() => tokens.clear()).finally(() => setLoading(false))
-  }, [])
+    setLoading(true); setUnreachable(false)
+    api.get<User>('/me/').then((r) => setUser(r.data)).catch((e) => {
+      // Only a genuine 401 (after the interceptor's refresh attempt) means the session is gone.
+      // Network errors / 5xx must NOT sign the user out — e.g. a phone with flaky signal or an offline PWA.
+      if (e?.response?.status === 401) tokens.clear()
+      else setUnreachable(true)
+    }).finally(() => setLoading(false))
+  }, [attempt])
 
   useEffect(() => {
     const onLogout = () => setUser(null)
@@ -50,5 +61,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser((await api.patch<User>('/me/', patch)).data)
   }, [])
 
-  return <Ctx.Provider value={{ user, loading, login, register, logout, updateMe }}>{children}</Ctx.Provider>
+  const retry = useCallback(() => setAttempt((a) => a + 1), [])
+  return <Ctx.Provider value={{ user, loading, unreachable, retry, login, register, logout, updateMe }}>{children}</Ctx.Provider>
 }
